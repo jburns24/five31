@@ -53,3 +53,30 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             GIT_SHA=${{ github.sha }}
+
+      - name: Notify Homelab auto-deploy
+        # The image is already published, so a webhook outage must not fail the release.
+        continue-on-error: true
+        env:
+          HOMELAB_WEBHOOK_KEY: ${{ secrets.HOMELAB_WEBHOOK_KEY }}
+        run: |
+          if [ -z "$HOMELAB_WEBHOOK_KEY" ]; then
+            echo "HOMELAB_WEBHOOK_KEY is not set; skipping Homelab notification."
+            exit 0
+          fi
+
+          version="${GITHUB_REF_NAME#v}"
+          payload="$(jq -n \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg component "app" \
+            --arg version "$version" \
+            --arg tag "$GITHUB_REF_NAME" \
+            --arg image "ghcr.io/jburns24/five31:$GITHUB_REF_NAME" \
+            '{repo: $repo, component: $component, version: $version, tag: $tag, image: $image}')"
+
+          curl --silent --show-error --fail-with-body --max-time 15 \
+            -X POST \
+            -H "Authorization: Bearer $HOMELAB_WEBHOOK_KEY" \
+            -H "Content-Type: application/json" \
+            --data "$payload" \
+            "https://api2.cursor.sh/automations/webhook/bfa9c41c-f60e-5091-aea1-c87ee98325ac"
